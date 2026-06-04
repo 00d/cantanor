@@ -88,18 +88,16 @@ The game engine is a pure functional state machine:
 
 ### PF2e Rules Coverage
 
-**Implemented and mechanically active:** 3-action economy, MAP (agile/non-agile), degrees of
-success (crit/success/fail/crit-fail with natural 1/20 shifting), Fortitude/Reflex/Will saves
-with basic multiplier, weapon traits (agile/deadly/fatal/volley/thrown/propulsive), cover grades
-(standard +2, greater +4, melee-in-reach negation), shield raise/block, resistances/weaknesses/
-immunities with damage-type bypass, ammo tracking/reload, PF2e alternating diagonal movement
-cost, difficult terrain via per-tile `moveCost`, AoO/reactive strike on movement, shield block
-on lethal damage (clears unconscious on HP restore), LOS validation on cast_spell/save_damage,
-single area-wide damage roll for area_save_damage (PF2e correct), affliction stages
-(disease/poison with save progression), persistent damage with recovery checks, hazard zones
-with per-round saves.
+**Active:** 3-action economy with MAP, degrees of success (nat 1/20 shifting), F/R/W saves
+with basic multiplier, weapon traits (agile/deadly/fatal/volley/thrown/propulsive), cover
+grades, shield raise/block (block clears unconscious on HP restore), resistances/weaknesses/
+immunities with damage-type bypass, ammo+reload, PF2e alternating diagonal movement,
+per-tile `moveCost`, AoO/reactive strike, LOS-gated `cast_spell`/`save_damage`, single
+area-wide damage roll for `area_save_damage`, affliction stages with save progression,
+persistent damage with recovery checks, hazard zones with per-round saves.
 
-**Not yet mechanically wired:** Most conditions are tracked (`Record<string, number>`) but don't affect resolution. No `off_guard`/flanking, no Step action, simplified death model. See `ROADMAP.md` Phase 16.
+**Tracked but not wired into resolution:** most conditions (stored as `Record<string, number>`).
+No `off_guard`/flanking, no Step action, simplified death model. See `ROADMAP.md` Phase 16.
 
 ### Store Layer
 `src/store/battleStore.ts` (Zustand) segregates state by update frequency:
@@ -148,26 +146,23 @@ zero. The animation-gated AI poll reads this value; a frame that skips the write
 the poll reading a stale nonzero and the AI never fires.
 
 **`_processNextReaction` is the single gateway to `_scheduleAiTurn`** *(Phase 14 M2.3)*.
-The animation-gated AI poll runs for up to ~2s and does NOT check `pendingReaction` per
-frame — it relies on being unreachable while a prompt is open. `_processNextReaction`'s
-queue-empty branch is the only caller of `_scheduleAiTurn`, and it clears `pendingReaction`
-one line before the call. `loadBattle` / `loadSavedGame` route through `_processNextReaction`
-rather than calling `_scheduleAiTurn` directly. Adding a new direct call site breaks the
-invariant; `_scheduleAiTurn` asserts it at entry but the failure mode is a silent early
-return, not an error — so if it trips, AI turns just stop happening.
+The animation-gated AI poll does NOT check `pendingReaction` per frame — it relies on being
+unreachable while a prompt is open. `_processNextReaction`'s queue-empty branch is the only
+caller of `_scheduleAiTurn` and clears `pendingReaction` one line before the call.
+`loadBattle` / `loadSavedGame` route through `_processNextReaction` rather than calling
+`_scheduleAiTurn` directly. `_scheduleAiTurn` asserts the invariant at entry but fails
+silently if it trips — so a new direct call site means AI turns just stop happening.
 
 **`proposedPath` is the single gateway to player move dispatch** *(Phase 15)*.
-The click handler in `App.tsx` does NOT fall back to `moveReach` for move commitment.
 `proposedPath` (store) is the sole authority on "which move will execute." The hover
-effect writes it from `moveReach` (local memo); the click handler and Enter key handler
-only read it. Adding a second dispatch path through `moveReach` reintroduces the
-dual-ownership bug fixed in Phase 15. The stale-lock guard effect clears a locked
-proposal whenever `moveReach` recomputes and the destination is no longer reachable.
-When locked, two `useEffect`s in `App.tsx` fire side effects: `showGhostAtTile` places
-a semi-transparent preview sprite at the destination, and `showThreatMarkers` draws red
-rings on enemies whose reach the path passes through (computed via `detectMoveReactions`
-per step with a shallow-copied state — no RNG, no mutation). Both clear when
-`proposedPath` becomes null or unlocked.
+effect writes it from `moveReach` (local memo); the click and Enter handlers only read it.
+A second dispatch path through `moveReach` reintroduces the dual-ownership bug fixed in
+Phase 15. A stale-lock guard effect clears a locked proposal whenever `moveReach`
+recomputes and the destination is no longer reachable. When locked, two `useEffect`s
+in `App.tsx` fire side effects: `showGhostAtTile` places a preview sprite at the
+destination, and `showThreatMarkers` draws red rings on enemies whose reach the path
+crosses (computed via `detectMoveReactions` per step against a shallow-copied state
+— no RNG, no mutation). Both clear when `proposedPath` becomes null or unlocked.
 
 **No undo system.** See [ADR-001](docs/adr/001-no-undo.md). The
 infrastructure above (deepClone, RNG reset, loadGeneration) was designed for undo in
@@ -214,6 +209,22 @@ JSON files in `public/content_packs/` served by Vite. Scenario JSON references t
 
 ### Designer Tools (`src/ui/designer/` + `src/store/designerStore.ts`)
 In-app scenario authoring tools: Scenario Inspector, File Browser, Viewer. Toggled via the Game/Designer mode button in `App.tsx`. Designer state lives in a separate Zustand store (`designerStore.ts`) — the battle store is not touched. The canvas is kept in the DOM (`display:none`) during designer mode so the PixiJS WebGL context is preserved across mode switches.
+
+### Tiled Map Sandbox (`Tiled/`)
+Self-contained workspace for authoring `.tmj` maps against the project's pipeline schema —
+**separate from `public/maps/`** until a map is promoted into a live scenario. Holds a
+reference map (`temple_courtyard.tmj`), its tileset PNG, a pure-Node tileset generator
+(`gen_tileset.mjs`), and a validator (`validate.mjs`) that runs the `.tmj` through
+`mapDataBridge.ts` to confirm it loads cleanly.
+
+```bash
+node Tiled/gen_tileset.mjs      # regenerate tileset PNG
+npx tsx Tiled/validate.mjs      # validate .tmj loads (exit 0 on pass)
+```
+
+The `.tmj` references its tileset by local relative path so the whole directory moves as a
+unit. See `Tiled/README.md` for the map layout, spawn schema, and authoring conventions, and
+`public/maps/TILED_AUTHORING.md` for the custom-property schema shared with live maps.
 
 ## Path Aliases
 

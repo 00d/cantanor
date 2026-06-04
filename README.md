@@ -89,7 +89,7 @@ See `ROADMAP.md` for Phase 16 (wiring tracked conditions into resolution, off-gu
 Pre-built scenarios are served from `public/scenarios/smoke/` (44 files covering engine
 phases 3–13). The interactive arena (`interactive_arena.json`) is the primary playtest
 scenario. Tiled maps in `public/maps/`: `dungeon_arena_01`, `castle_courtyard`,
-`forest_clearing`, `dungeon_corridor`. The tutorial campaign
+`forest_clearing`, `dungeon_corridor`, `temple_courtyard`. The tutorial campaign
 (`public/campaigns/tutorial_campaign.json`) chains three of these arenas.
 
 ## Content Packs
